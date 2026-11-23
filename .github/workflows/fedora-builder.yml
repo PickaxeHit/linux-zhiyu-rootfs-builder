@@ -1,4 +1,4 @@
-name: Build Fedora rootfs
+name: Build Rootfs (Fedora)
 
 on:
   workflow_dispatch:
@@ -16,30 +16,31 @@ on:
       username:
         description: Initial username
         type: string
-        default: user
+        default: username
       password:
-        description: Initial password (overridden by ROOTFS_PASSWORD)
+        description: Initial password (overridden by repo secret ROOTFS_PASSWORD if set)
         type: string
         default: changeme
       hostname:
-        description: Hostname
+        description: System hostname
         type: string
         default: fedora
       package_repository:
         description: GitHub repository providing Zhiyu RPMs (owner/repo)
         type: string
-        default: PickaxeHit/linux-zhiyu
+        default: PickaxeHit/linux-zhiyu-pkgs
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build rootfs (ARM64)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Build and pack Fedora rootfs
+      - name: Build and package the rootfs
         env:
           RELEASE: ${{ inputs.release }}
           DESKTOP: ${{ inputs.desktop }}
