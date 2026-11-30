@@ -1,32 +1,31 @@
-name: Build Rootfs (Arch Linux ARM)
+name: Build Rootfs (Arch Linux Port)
 
 on:
   workflow_dispatch:
     inputs:
       desktop:
-        description: Desktop environment
+        description: Desktop
         type: choice
         options: [kde, gnome, plasmamobile, none]
         default: kde
       username:
-        description: Initial username
+        description: Username
         type: string
         default: username
       password:
         description: Initial password (overridden by repo secret ROOTFS_PASSWORD if set)
         type: string
         default: changeme
-      shell:
-        description: Login shell of the initial user
-        type: choice
-        options: [zsh, bash]
-        default: zsh
       hostname:
-        description: System hostname
+        description: Hostname
         type: string
-        default: alarm
+        default: arch
+      bootstrap_date:
+        description: Bootstrap date (YYYY.MM.DD)
+        type: string
+        default: ''
       package_repository:
-        description: GitHub repository providing Zhiyu packages (owner/repo)
+        description: Package repository (owner/repo)
         type: string
         default: PickaxeHit/linux-zhiyu-pkgs
 
@@ -40,28 +39,30 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /opt/hostedtoolcache /usr/local/lib/android || true
           sudo apt-get update
-          sudo apt-get install -y libarchive-tools zstd
+          sudo apt-get install -y libarchive-tools zstd gnupg
           df -h /
 
       - uses: actions/checkout@v4
 
       - name: Build and package the rootfs
         env:
+          ARCH_PORT_BOOTSTRAP_DATE: ${{ inputs.bootstrap_date }}
+          ARCH_PORT_KEY_FINGERPRINT: ${{ vars.ARCH_PORT_KEY_FINGERPRINT }}
           DESKTOP: ${{ inputs.desktop }}
           USERNAME: ${{ inputs.username }}
           PASSWORD: ${{ secrets.ROOTFS_PASSWORD || inputs.password }}
-          LOGIN_SHELL: ${{ inputs.shell }}
           HOST_NAME: ${{ inputs.hostname }}
           PACKAGE_REPOSITORY: ${{ inputs.package_repository }}
         run: |
           echo "::add-mask::$PASSWORD"
-          bash scripts/build-alarm-rootfs.sh
+          bash -n scripts/build-arch-rootfs.sh
+          bash scripts/build-arch-rootfs.sh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: alarm-aarch64-${{ inputs.desktop }}-rootfs
+          name: arch-aarch64-${{ inputs.desktop }}-rootfs
           path: |
-            alarm-aarch64-*-rootfs.tar.xz
-            alarm-aarch64-*-rootfs.tar.xz.sha256
+            arch-aarch64-*-rootfs.tar.xz
+            arch-aarch64-*-rootfs.tar.xz.sha256
           compression-level: 0
           retention-days: 7

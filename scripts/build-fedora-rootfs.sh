@@ -46,26 +46,23 @@ installroot=(
 )
 board=(
     linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware
-    linux-zhiyu-images zhiyu-sensord hexagonrpc sensh
+    linux-zhiyu-images zhiyu-sensord hexagonrpc sensh qcom-va-driver
 )
-# Select the Zhiyu provider before DNF resolves the desktop's camera
-# dependencies. The Fedora library and IPA RPMs own the same files.
-if [[ "$RELEASE" == rawhide ]]; then
-    camera=libcamera-zhiyu
-else
-    camera='libcamera-zhiyu-0.7.*'
-fi
+# Select the Zhiyu provider matching the enabled Fedora repositories.
+upstream=$(dnf "${installroot[@]}" -q repoquery --disablerepo=zhiyu --latest-limit=1 --arch=aarch64 --queryformat '%{version}' libcamera | sort -u)
+abi=$(sed -nE 's/^([0-9]+\.[0-9]+).*/\1/p' <<< "$upstream" | sort -u)
+case $abi in 0.7|0.8) camera="libcamera-zhiyu-$abi.*";; *) echo "Unsupported Fedora camera ABI: $upstream" >&2; exit 1;; esac
 # Keep the translation files carried by RPMs in addition to the langpacks.
 rpm_config="$target/.zhiyu-rpm-config"
 install -d "$rpm_config/rpm"
 printf '%%_install_langs all\n' > "$rpm_config/rpm/macros"
 XDG_CONFIG_HOME="$rpm_config" dnf "${installroot[@]}" --exclude=libcamera,libcamera-ipa -y install \
     @core @standard gettext-runtime \
-    fedora-release fedora-repos fedora-gpg-keys passwd \
+    fedora-release fedora-repos fedora-gpg-keys passwd bash \
     NetworkManager-wifi bluez wpa_supplicant \
     pipewire pipewire-alsa pipewire-pulseaudio wireplumber alsa-ucm \
     mesa-dri-drivers mesa-vulkan-drivers \
-    qbootctl qmic qrtr \
+    qbootctl qrtr \
     "${board[@]}" "$camera" "${desktop[@]}"
 
 install -Dm644 "$rpm_config/rpm/macros" "$target/etc/rpm/macros.zhiyu-langpacks"
@@ -102,13 +99,11 @@ printf '%s\n' "$HOST_NAME" > "$target/etc/hostname"
 printf 'CHASSIS=tablet\n' > "$target/etc/machine-info"
 printf 'LANG=en_US.UTF-8\n' > "$target/etc/locale.conf"
 printf '127.0.0.1 localhost %s\n::1 localhost\n' "$HOST_NAME" > "$target/etc/hosts"
-# video/render/input are what /dev/dma_heap, /dev/video*, /dev/dri/renderD*
-# and /dev/input/event* need; Fedora's uaccess ACLs normally cover them, but
-# they only apply to a local seat session, so a logged-in user that is not on
-# the seat (or boots without logind tagging the node) would lose the camera.
-# audio is deliberately absent: systemd tags /dev/snd/* with uaccess and
-# PipeWire runs as the user, so the group adds nothing.
-ch useradd -m -G wheel,video,render,input "$USERNAME"
+# Keep video/render for camera and GPU access outside a local seat (e.g. SSH).
+# logind grants input and audio access to the active local session.
+ch useradd -m -G wheel,video,render -s /bin/bash "$USERNAME"
+[[ $(ch getent passwd "$USERNAME" | cut -d: -f7) == /bin/bash ]]
+ch test -x /bin/bash
 printf '%s:%s\n' "$USERNAME" "$PASSWORD" | ch chpasswd
 ch passwd -l root
 ch systemctl --root=/ disable qbootctl.service
@@ -134,7 +129,7 @@ else
     ch systemctl --root=/ set-default multi-user.target
 fi
 ch rpm -q "${board[@]}" libcamera-zhiyu mesa-dri-drivers mesa-vulkan-drivers \
-    hostname gettext-runtime chrony zram-generator zram-generator-defaults qbootctl qmic qrtr
+    hostname gettext-runtime chrony zram-generator zram-generator-defaults qbootctl qrtr
 
 umount -R "$target/dev"
 umount "$target/proc"

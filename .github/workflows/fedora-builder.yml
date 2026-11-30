@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Fedora release
+        description: Release
         type: choice
         options: ['44', '45', rawhide]
         default: '44'
       desktop:
-        description: Desktop environment
+        description: Desktop
         type: choice
         options: [kde, gnome, none]
         default: kde
       username:
-        description: Initial username
+        description: Username
         type: string
         default: username
       password:
@@ -22,11 +22,11 @@ on:
         type: string
         default: changeme
       hostname:
-        description: System hostname
+        description: Hostname
         type: string
         default: fedora
       package_repository:
-        description: GitHub repository providing Zhiyu RPMs (owner/repo)
+        description: Package repository (owner/repo)
         type: string
         default: PickaxeHit/linux-zhiyu-pkgs
 

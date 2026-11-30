@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-TARBALL_URL=http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
-# Pinned qcom-va-driver: the VA-API backend for Qualcomm Iris, installed as
-# /usr/lib/dri/qcom_drv_video.so together with the msm and v4l2 aliases.  It
-# is built as a package in the bootstrap (that is aarch64 already), so the
-# target only has to install a .pkg.tar.zst, exactly like qbootctl.
-VA_DRIVER_URL=https://github.com/radxa-pkg/qcom-va-driver/archive/0980a1decf26d34c9aa71cd0a4a0d25703a7a17f.tar.gz
-VA_DRIVER_SRC=qcom-va-driver-0980a1decf26d34c9aa71cd0a4a0d25703a7a17f
-# Desktop-side remote procedure daemon for the ADSP (hexagonrpcd + units).
-# The AUR package for this is gone; build from upstream.
-HEXAGONRPC_URL=https://github.com/linux-msm/hexagonrpc/archive/da7a3742ab8d5273a281b70ee11f16fb2cb6a690.tar.gz
-HEXAGONRPC_SRC=hexagonrpc-da7a3742ab8d5273a281b70ee11f16fb2cb6a690
-
+PORT_REPO=https://arch-linux-repo.drzee.net/arch
+BOOTSTRAP_DIR=$PORT_REPO/tarballs/os/aarch64
+PORT_KEY_URL=$PORT_REPO/extra/os/aarch64/public.key
+# Published long key ID; optionally pin the full independently verified fingerprint.
+PORT_KEY_ID=0CF25682E6BA0751
+PORT_KEY_FINGERPRINT=${ARCH_PORT_KEY_FINGERPRINT:-}
+if [[ -n "$PORT_KEY_FINGERPRINT" && ! "$PORT_KEY_FINGERPRINT" =~ ^[[:xdigit:]]{40}$ ]]; then
+  echo 'ARCH_PORT_KEY_FINGERPRINT must be a full 40-hex fingerprint' >&2; exit 1
+fi
+# Accept a dated bootstrap override; otherwise choose the newest dated archive.
+if [[ -n "${ARCH_PORT_BOOTSTRAP_DATE:-}" ]]; then
+  [[ "$ARCH_PORT_BOOTSTRAP_DATE" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] || { echo 'Invalid bootstrap date' >&2; exit 1; }
+  F="archlinux-bootstrap-${ARCH_PORT_BOOTSTRAP_DATE}-aarch64.tar.zst"
+else
+  F=$(curl -fsSL --retry 3 "$BOOTSTRAP_DIR/" | grep -oE 'archlinux-bootstrap-[0-9]{4}\.[0-9]{2}\.[0-9]{2}-aarch64\.tar\.zst' | LC_ALL=C sort -u | tail -n1)
+  [[ -n "$F" ]] || { echo 'No dated Arch Port bootstrap found' >&2; exit 1; }
+fi
+TARBALL_URL=$BOOTSTRAP_DIR/$F
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "invalid username"; exit 1; }
 [[ "$HOST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || { echo "invalid hostname"; exit 1; }
 if ! [[ "$PACKAGE_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] ||
@@ -22,7 +28,7 @@ if ! [[ "$PACKAGE_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] |
 fi
 PACKAGE_REPO_BASE="https://github.com/$PACKAGE_REPOSITORY/releases/download/repo-pacman"
 
-B="$PWD/bootstrap"   # temporary "live CD" made from the ALARM tarball
+B="$PWD/bootstrap"   # temporary Arch Port bootstrap environment
 T="$PWD/target"      # the new system, installed with pacstrap
 mkdir -p "$B" "$T"
 
@@ -34,16 +40,29 @@ mkdir -p "$B" "$T"
 # with / owned by 1001, /tmp/.X11-unix never created and no Xwayland.
 sudo chown root:root "$B" "$T"
 
-# ---- 1. bootstrap environment from the official tarball ----
-F="$(basename "$TARBALL_URL")"
-curl -fL --retry 3 -O "$TARBALL_URL"
-curl -fL --retry 3 -O "$TARBALL_URL.md5"
-md5sum -c "$F.md5"
-sudo bsdtar -xpf "$F" -C "$B" --numeric-owner
-rm -f "$F" "$F.md5"
-
-cleanup() { sudo umount -R "$B" 2>/dev/null || sudo umount -Rl "$B" || true; }
+# ---- 1. verify and extract the Arch Port bootstrap ----
+download=$(mktemp -d)
+cleanup() {
+  sudo umount -R "$B" 2>/dev/null || sudo umount -Rl "$B" || true
+  rm -rf "$download"
+}
 trap cleanup EXIT
+mkdir -m 700 "$download/gnupg"
+curl -fsSL --retry 3 "$PORT_KEY_URL" -o "$download/port.key"
+curl -fsSL --retry 3 "$TARBALL_URL" -o "$download/$F"
+curl -fsSL --retry 3 "$TARBALL_URL.sig" -o "$download/$F.sig"
+key_info=$(gpg --batch --homedir "$download/gnupg" --with-colons --show-keys "$download/port.key")
+[[ $(awk -F: '$1=="pub" {n++} END {print n+0}' <<< "$key_info") == 1 ]] || { echo 'Expected exactly one Port public key' >&2; exit 1; }
+fingerprint=$(awk -F: '$1=="fpr" {print $10; exit}' <<< "$key_info")
+[[ "$fingerprint" =~ ^[[:xdigit:]]{40}$ && "$fingerprint" == *"$PORT_KEY_ID" ]] || { echo "Unexpected Port signing key: $fingerprint" >&2; exit 1; }
+if [[ -n "$PORT_KEY_FINGERPRINT" && "$fingerprint" != "${PORT_KEY_FINGERPRINT^^}" ]]; then
+  echo 'Port signing key fingerprint mismatch' >&2; exit 1
+fi
+echo "Arch Port bootstrap: $TARBALL_URL; signing key: $fingerprint"
+gpg --batch --homedir "$download/gnupg" --import "$download/port.key"
+gpg --batch --homedir "$download/gnupg" --verify "$download/$F.sig" "$download/$F"
+sudo bsdtar -xpf "$download/$F" -C "$B" --numeric-owner --strip-components=1
+rm -f "$download/$F" "$download/$F.sig"
 sudo mkdir -p "$B/mnt/target"
 sudo mount --bind "$B" "$B"
 sudo mount -t proc proc "$B/proc"
@@ -59,140 +78,68 @@ bc() { sudo chroot "$B" /usr/bin/env -i HOME=/root TERM=dumb \
          PATH=/usr/local/bin:/usr/bin LANG=C "$@"; }
 c()  { bc arch-chroot /mnt/target "$@"; }   # run inside the new system
 
-bc sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
+# Explicit repositories and signature policy; never inherit ALARM or unsigned Port packages.
+sudo tee "$B/etc/pacman.conf" >/dev/null <<'EOF'
+[options]
+Architecture = auto
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+ParallelDownloads = 5
+
+[core]
+Server = https://arch-linux-repo.drzee.net/arch/$repo/os/$arch
+
+[extra]
+Server = https://arch-linux-repo.drzee.net/arch/$repo/os/$arch
+
+[forge]
+Server = https://arch-linux-repo.drzee.net/arch/$repo/os/$arch
+EOF
 if bc pacman -V | grep -qE 'Pacman v([7-9]|[1-9][0-9])\.'; then
   bc sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 fi
 bc pacman-key --init
-bc pacman-key --populate archlinuxarm
+bc pacman-key --populate archlinux
+sudo install -m 644 "$download/port.key" "$B/tmp/arch-port.key"
+bc pacman-key --add /tmp/arch-port.key
+bc pacman-key --lsign-key "$fingerprint"
+# Keep upstream package signatures mandatory; the Port databases may be unsigned.
+bc pacman-conf --repo-list | grep -Fx core
+bc pacman-conf --repo-list | grep -Fx extra
+bc pacman-conf --repo-list | grep -Fx forge
+if bc pacman-conf --repo-list | grep -Eq '^(alarm|aur)$'; then
+  echo 'Unexpected ALARM repository in bootstrap' >&2; exit 1
+fi
 bc pacman -Syu --noconfirm
-# protobuf-c is what sensh links against; qmic/qrtr are built below
-bc pacman -S --needed --noconfirm arch-install-scripts base-devel git meson ninja pkgconf curl protobuf-c
-
-# zstd packages for makepkg (bootstrap side)
-bc sed -i -E "s/^#?PKGEXT=.*/PKGEXT='.pkg.tar.zst'/" /etc/makepkg.conf
-
-# ---- 1b. build qbootctl (AUR) inside the bootstrap ----
-bc useradd -m builder
-echo 'builder ALL=(ALL) NOPASSWD: ALL' | sudo tee "$B/etc/sudoers.d/99-builder" >/dev/null
-sudo chmod 440 "$B/etc/sudoers.d/99-builder"
-bc install -d -o builder -g builder /var/tmp/pkgs
-bc runuser -u builder -- env PKGDEST=/var/tmp/pkgs bash -c \
-  'cd ~ && git clone --depth 1 https://aur.archlinux.org/qbootctl.git && cd qbootctl && makepkg -sA --noconfirm'
-
-# ---- 1c. build qcom-va-driver inside the bootstrap ----
-# The plain upstream build (gpu_copy=auto, no CDSP/Vulkan VPP
-# skeletons), which is what the board actually runs.
-sudo mkdir -p "$B/var/tmp/va-pkg"
-sudo tee "$B/var/tmp/va-pkg/PKGBUILD" >/dev/null <<EOF
-pkgname=qcom-va-driver
-pkgver=1.1.1
-pkgrel=1
-pkgdesc='VA-API backend for Qualcomm Iris stateful V4L2 M2M decoding and H.264/HEVC encoding'
-arch=('aarch64')
-url='https://github.com/radxa-pkg/qcom-va-driver'
-license=('MIT')
-depends=('glibc' 'gcc-libs' 'libva' 'libdrm' 'mesa' 'libglvnd')
-makedepends=('meson' 'ninja' 'pkgconf')
-options=('!strip')
-source=("$VA_DRIVER_URL")
-sha256sums=('SKIP')
-
-build() {
-  # Same configuration the board runs: GPU copy for surface
-  # conversions, no CDSP/Vulkan video processing (those need ghc and
-  # Vulkan headers, and VA-API decode/encode does not use them).
-  meson setup build "\$srcdir/$VA_DRIVER_SRC" \\
-    --buildtype=release --prefix=/usr --libdir=lib \\
-    -Dgpu_copy=auto -Dcdsp_vpp=disabled -Dvulkan_vpp=disabled
-  meson compile -C build
-}
-
-package() {
-  DESTDIR="\$pkgdir" meson install -C build --no-rebuild
-  install -d "\$pkgdir/usr/share/doc/\$pkgname"
-  cp -a "\$srcdir/$VA_DRIVER_SRC/patches" "\$pkgdir/usr/share/doc/\$pkgname/"
-}
-EOF
-# "builder" only exists inside the bootstrap, so the chown has to run there.
-bc chown -R builder:builder /var/tmp/va-pkg
-bc runuser -u builder -- env PKGDEST=/var/tmp/pkgs bash -c \
-  'cd /var/tmp/va-pkg && makepkg -sA --noconfirm'
-bc bash -c 'ls -l /var/tmp/pkgs/*.pkg.tar.zst'
+bc pacman -S --needed --noconfirm arch-install-scripts base-devel git meson ninja linux-api-headers
+# Fetch current AUR recipes; build in the disposable bootstrap, not the target.
+sudo install -Dm755 scripts/build-arch-aur.sh "$B/tmp/zhiyu-build-aur.sh"
+bc bash /tmp/zhiyu-build-aur.sh
 
 # ---- 2. pacstrap: only the base system ----
 # Everything above "base" (desktop, audio, fonts, NetworkManager) is
 # installed in the chroot below, where the package scriptlets run
 # against a root owned target and systemd tooling works.
-PKGS=(base base-devel archlinuxarm-keyring git bash zsh openssh vim)
+PKGS=(base base-devel archlinux-keyring git bash openssh vim protobuf-c)
 
-bc pacstrap -K /mnt/target "${PKGS[@]}"
-
-# Copy the packages built in the bootstrap into the new system.
-bc bash -c 'cp /var/tmp/pkgs/*.pkg.tar.zst /mnt/target/var/tmp/'
-
-# qbootctl and the VA-API driver were built in 1b/1c; install them
-# into the new system before anything verifies them.
-c bash -c 'pacman -U --noconfirm /var/tmp/qbootctl-*.pkg.tar.zst'
-c bash -c 'pacman -U --noconfirm /var/tmp/qcom-va-driver-*.pkg.tar.zst'
-
-# ---- 2b. install hexagonrpc into the new system ----
-# hexagonrpcd is how the desktop reaches the ADSP (file service,
-# sensors).  It is a plain meson project; install it into the target
-# rootfs directly instead of packaging it, like the firmware blobs.
-bc runuser -u builder -- bash -c "
-  set -e
-  cd ~
-  curl -fsSLO '$HEXAGONRPC_URL'
-  tar xf $(basename "$HEXAGONRPC_URL")
-  cd $HEXAGONRPC_SRC
-  meson setup build --buildtype=release --prefix=/usr --libdir=lib
-  ninja -C build
-  DESTDIR=\$PWD/stage meson install -C build
-"
-sudo cp -a "$B/home/builder/$HEXAGONRPC_SRC/stage/." "$T/"
-# The sensor daemon talks to the ADSP through these two.
-c systemctl enable hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd
-
-# ---- 2c. install qmic, qrtr and sensh into the new system ----
-# sensh is the QMI client that reads the SNS on the ADSP; it needs the
-# qmic code generator and libqrtr at build time.  Neither is packaged
-# on Arch any more (the AUR entries are gone), so build upstream.
-bc runuser -u builder -- bash -c "
-  set -e
-  cd ~
-  git clone --depth 1 https://github.com/linux-msm/qmic qmic-src
-  make -C qmic-src
-  sudo make -C qmic-src install
-  sudo ldconfig
-  git clone --depth 1 https://github.com/linux-msm/qrtr qrtr-src
-  meson setup qrtr-src/build qrtr-src --buildtype=release --prefix=/usr --libdir=lib
-  ninja -C qrtr-src/build
-  sudo meson install -C qrtr-src/build
-  sudo ldconfig
-  git clone --depth 1 https://gitlab.com/flamingradian/sensh sensh-src
-  meson setup sensh-src/build sensh-src --buildtype=release --prefix=/usr
-  ninja -C sensh-src/build
-"
-sudo install -Dm755 "$B/home/builder/sensh-src/build/sensh" "$T/usr/local/bin/sensh"
-sudo install -Dm755 "$B/usr/bin/qrtr-lookup" "$T/usr/bin/qrtr-lookup"
-sudo cp -a "$B"/usr/lib/libqrtr.so* "$T/usr/lib/"
-sudo ldconfig -r "$T"
-# The daemons run as an unprivileged fastrpc user that owns the
-# fastrpc device nodes and the SNS registry.
-sudo install -Dm644 /dev/stdin "$T/usr/lib/sysusers.d/fastrpc.conf" >/dev/null <<'EOF'
-u fastrpc - "FastRPC" /var/lib/fastrpc
-d /var/lib/fastrpc 0755 fastrpc fastrpc
-EOF
-# The SNS config/registry now arrives with zhiyu-firmware; only the
-# writable registry directory has to be created for the fastrpc user.
-# The runner has no systemd-sysusers; the target does.
-c systemd-sysusers
-c install -d -o fastrpc -g fastrpc -m 755 /usr/share/qcom/sensors/registry
-sudo sed -i '/^DisableSandbox$/d' "$T/etc/pacman.conf"
-sudo rm -f "$T"/var/tmp/*.pkg.tar.zst
-c test -x /usr/bin/qbootctl
-c test -f /usr/lib/dri/qcom_drv_video.so
+# Use bootstrap repository configuration and trust for the initial transaction.
+bc pacstrap -P /mnt/target "${PKGS[@]}"
+# Create a separate target keyring rather than distributing the bootstrap private key.
+c gpgconf --homedir /etc/pacman.d/gnupg --kill all || true
+sudo rm -rf "$T/etc/pacman.d/gnupg"
+c pacman-key --init
+c pacman-key --populate archlinux
+sudo install -m 644 "$download/port.key" "$T/var/tmp/arch-port.key"
+c pacman-key --add /var/tmp/arch-port.key
+c pacman-key --lsign-key "$fingerprint"
+sudo rm -f "$T/var/tmp/arch-port.key"
+c pacman-conf --repo-list
+# Install the native AUR packages before resolving BSP package dependencies.
+sudo install -d "$T/var/tmp/zhiyu-aur" "$T/usr/share/zhiyu"
+sudo cp "$B"/var/tmp/zhiyu-aur/packages/*.pkg.tar.zst "$T/var/tmp/zhiyu-aur/"
+sudo install -m644 "$B/var/tmp/zhiyu-aur/sources.tsv" "$T/usr/share/zhiyu/aur-sources.tsv"
+c bash -ec 'pacman -U --needed --noconfirm /var/tmp/zhiyu-aur/*.pkg.tar.zst'
+sudo rm -rf "$T/var/tmp/zhiyu-aur"
 
 # ---- 3. application layer, inside the new system ----
 # vulkan-freedreno is Turnip and opencl-mesa is rusticl: without
@@ -212,11 +159,7 @@ case "$DESKTOP" in
            kde-network-meta kde-system-meta kde-utilities-meta)
     DM=plasmalogin ;;
   gnome)
-    # Install the desktop pieces instead of the "gnome" group: the
-    # group still contains gnome-boxes and gnome-books, whose
-    # webkit2gtk dependency ALARM no longer carries, and
-    # "--ignore" does not help (pacman then asks "is in
-    # IgnorePkg, install anyway? [Y/n]" and --noconfirm answers Y).
+    # Keep the existing tablet-oriented GNOME selection, not the entire group.
     APPS+=(gnome-shell gnome-session gnome-settings-daemon
            gnome-control-center gnome-keyring gnome-backgrounds
            gnome-themes-extra gnome-disk-utility gnome-system-monitor
@@ -255,15 +198,14 @@ echo "$HOST_NAME" | sudo tee "$T/etc/hostname" >/dev/null
 printf 'CHASSIS=tablet\n' | sudo tee "$T/etc/machine-info" >/dev/null
 
 # users
-c useradd -m -G wheel,video,render,input -s "/usr/bin/$LOGIN_SHELL" "$USERNAME"
+# Keep video/render for headless hardware access; logind grants input access.
+c useradd -m -G wheel,video,render -s /usr/bin/bash "$USERNAME"
+[[ $(c getent passwd "$USERNAME" | cut -d: -f7) == /usr/bin/bash ]]
+c test -x /usr/bin/bash
 printf '%s:%s\n' "$USERNAME" "$PASSWORD" | c chpasswd
 c passwd -l root
 echo '%wheel ALL=(ALL:ALL) ALL' | sudo tee "$T/etc/sudoers.d/10-wheel" >/dev/null
 sudo chmod 440 "$T/etc/sudoers.d/10-wheel"
-if [ "$LOGIN_SHELL" = zsh ]; then
-  sudo touch "$T/home/$USERNAME/.zshrc"
-  c chown "$USERNAME:$USERNAME" "/home/$USERNAME/.zshrc"
-fi
 
 # services
 c systemctl enable NetworkManager bluetooth
@@ -277,13 +219,26 @@ SigLevel = Never
 Server = $PACKAGE_REPO_BASE
 EOF
 c pacman -Sy --noconfirm
-# The Arch repository only carries the 0.7 libcamera ABI: pacman has no solver
-# that would hold a package back, so a 0.8 upgrade would either abort -Syu or
-# break the binaries that link against it.
-c pacman -S --needed --noconfirm --ask=4 \
+# Verify that the BSP replacement matches the Port camera ABI.
+camera_abi() {
+  c env LC_ALL=C pacman -Si "$1" | awk '/^Version[[:space:]]*:/ {v=$3; sub(/^[0-9]+:/,"",v); if (match(v,/^[0-9]+\.[0-9]+/)) print substr(v,RSTART,RLENGTH); exit}'
+}
+upstream_abi=$(camera_abi libcamera)
+bsp_abi=$(camera_abi zhiyu/libcamera-zhiyu)
+echo "libcamera ABI series: Port=$upstream_abi Zhiyu=$bsp_abi"
+[[ -n "$upstream_abi" && "$upstream_abi" == "$bsp_abi" ]] || { echo 'Rebuild the Zhiyu camera package for the Port ABI before proceeding' >&2; exit 1; }
+# Complete a full upgrade together with the BSP installation.
+c pacman -Su --needed --noconfirm --ask=4 \
   linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware \
-  libcamera-zhiyu zhiyu-sensord linux-zhiyu-images
-c systemctl enable zhiyu-sensord
+  libcamera-zhiyu zhiyu-sensord linux-zhiyu-images \
+  sensh qcom-va-driver
+# The sensh package has an exact QRTR upstream-version dependency.
+# Pacman rejects a newer incompatible AUR version rather than installing it.
+c pacman -Q qrtr qbootctl hexagonrpcd
+sudo bash scripts/install-fastrpc-units.sh "$T"
+c systemd-sysusers
+c install -d -o fastrpc -g fastrpc -m 755 /usr/share/qcom/sensors/registry
+c systemctl enable hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd zhiyu-sensord
 
 # /etc/resolv.conf ships as a symlink to systemd-resolved's stub
 # (resolved itself is part of the systemd package), but resolved
@@ -367,12 +322,27 @@ find "$T/usr/share/alsa/ucm2/conf.d/sm8750" -type f | wc -l
 c getent group wheel
 c systemctl get-default
 echo "--- packages that matter:"
-c pacman -Qq qbootctl qcom-va-driver
+c pacman -Q qbootctl qcom-va-driver sensh hexagonrpcd qrtr libcamera-zhiyu zhiyu-sensord
+# Check dynamic dependencies of the board-specific programs and camera libs.
+c bash -ec '
+  shopt -s nullglob
+  camera_libs=(/usr/lib/libcamera.so.*)
+  ((${#camera_libs[@]})) || { echo "No libcamera shared library installed" >&2; exit 1; }
+  for f in /usr/bin/qbootctl /usr/bin/hexagonrpcd /usr/bin/qrtr-lookup /usr/bin/zhiyu-sensord /usr/bin/sensh /usr/lib/dri/qcom_drv_video.so /usr/lib/libcamera*.so* /usr/lib/spa-0.2/libcamera/*.so /usr/lib/gstreamer-1.0/libgstlibcamera.so; do
+    # GStreamer plugin is optional when not installed by the chosen desktop.
+    [[ "$f" != /usr/lib/gstreamer-1.0/libgstlibcamera.so || -f "$f" ]] || continue
+    [[ -f "$f" ]] || { echo "Missing $f" >&2; exit 1; }
+    deps=$(ldd "$f" 2>&1) || { echo "$deps" >&2; exit 1; }
+    printf "%s\n%s\n" "$f" "$deps"
+    if grep -q "not found" <<< "$deps"; then exit 1; fi
+  done
+'
 ls -l "$T/usr/lib/dri/" | grep -E 'qcom|msm|v4l2'
 echo "--- ownership:"
 stat -c '%u:%g %n' "$T" "$T/etc" "$T/tmp"
 
 # ---- 7. cleanup ----
+sudo sed -i '/^DisableSandbox$/d' "$T/etc/pacman.conf"
 c gpgconf --homedir /etc/pacman.d/gnupg --kill all || true
 sudo rm -rf "$T"/var/cache/pacman/pkg/* "$T"/var/log/pacman.log
 sudo rm -f "$T/etc/resolv.conf"
@@ -384,7 +354,7 @@ trap - EXIT
 sudo du -sh "$T"
 
 # Pack the finished rootfs.
-OUT="alarm-aarch64-${DESKTOP}-rootfs.tar.xz"
+OUT="arch-aarch64-${DESKTOP}-rootfs.tar.xz"
 # The top level "." entry must be root owned in the archive too: a
 # non-root owned "/" makes systemd-tmpfiles abort at boot.
 sudo chown root:root target
