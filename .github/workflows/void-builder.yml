@@ -26,7 +26,7 @@ on:
         options: [github, gitlab]
         default: github
       package_repository:
-        description: GitHub package repository (owner/repo)
+        description: Package repository (owner/repo or GitLab project ID)
         type: string
         default: PickaxeHit/linux-zhiyu-pkgs
 
@@ -67,7 +67,7 @@ jobs:
             --entrypoint /bin/sh ghcr.io/void-linux/void-glibc-full:latest -ec '
               xbps-install -Suy xbps
               xbps-install -Suy
-              xbps-install -y bash ca-certificates xz tar util-linux
+              xbps-install -y bash ca-certificates curl jq xz tar util-linux
               exec bash scripts/build-void-rootfs.sh
             '
       - uses: actions/upload-artifact@v4

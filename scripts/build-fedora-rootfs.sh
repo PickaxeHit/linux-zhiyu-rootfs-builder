@@ -3,7 +3,6 @@ set -euo pipefail
 
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Invalid username" >&2; exit 2; }
 [[ "$HOST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || { echo "Invalid hostname" >&2; exit 2; }
-repo_base=$(bash "$(dirname "${BASH_SOURCE[0]}")/bsp-source.sh" fedora)
 
 case "$DESKTOP" in
     kde) desktop=(@kde-desktop @kde-apps @kde-media) display_manager=plasmalogin.service ;;
@@ -18,7 +17,9 @@ if [[ -n "$display_manager" ]]; then
     )
 fi
 
-dnf -y install tar xz policycoreutils
+dnf -y install jq tar xz policycoreutils
+command -v curl >/dev/null || dnf -y install curl-minimal
+repo_base=$(bash "$(dirname "${BASH_SOURCE[0]}")/bsp-source.sh" fedora)
 target=$(mktemp -d)
 trap 'umount -R "$target/dev" 2>/dev/null || true; umount "$target/proc" 2>/dev/null || true' EXIT
 repo=/etc/yum.repos.d/zhiyu.repo

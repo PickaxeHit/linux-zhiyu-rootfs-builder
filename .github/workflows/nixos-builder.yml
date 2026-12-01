@@ -25,7 +25,7 @@ on:
         type: string
         default: nixos
       bsp_repository:
-        description: BSP repository (owner/repo)
+        description: GitHub BSP source repository (owner/repo)
         type: string
         default: PickaxeHit/linux-zhiyu
       package_source:
@@ -34,7 +34,7 @@ on:
         options: [github, gitlab]
         default: github
       package_repository:
-        description: GitHub cache repository (owner/repo)
+        description: Binary cache repository (owner/repo or GitLab project ID)
         type: string
         default: PickaxeHit/linux-zhiyu-pkgs
 

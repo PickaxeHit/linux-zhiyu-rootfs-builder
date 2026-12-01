@@ -40,11 +40,12 @@ at first boot and preserves the password, including future changes made with
 
 ## Zhiyu package source
 
-Every build workflow has a **Zhiyu package source** input. The default,
-`github`, uses the release assets in the selected GitHub package repository.
-Choose `gitlab` to use the public Zhiyu package registry instead. The selection
-is saved in the resulting system's package manager configuration. Distribution
-bootstrap and upstream package sources are configured independently.
+Every build workflow has a **Zhiyu package source** input. Choose `github`
+(the default) or `gitlab`. Set `package_repository` to the project on that host
+using `owner/repo`; the default `PickaxeHit/linux-zhiyu-pkgs` works on both.
+GitLab also accepts a numeric project ID and resolves project paths to IDs for
+package downloads. The choice is saved in the resulting package manager
+configuration. Distribution bootstrap and upstream sources are independent.
 
 Debian uses the `zhiyu main` suite on GitLab and the flat source on GitHub.
 NixOS uses the same BSP cache public key for either host. Its official Nix
@@ -106,7 +107,7 @@ for subsequent rebuilds.
 
 CI keeps the official Nix cache enabled. In the builder repository, set the Actions
 variable `ZHIYU_BSP_CACHE_PUBLIC_KEY` to the BSP cache's public key to enable
-its signed package Release cache from `package_repository` (default: [linux-zhiyu-pkgs](https://github.com/PickaxeHit/linux-zhiyu-pkgs/releases/tag/nix-cache-index)). Both repositories can be overridden. The deployment does not publish its NixOS
+the signed BSP binary cache selected by `package_source` and `package_repository`. The deployment does not publish its NixOS
 store closure to the BSP cache.
 
 The BSP NixOS module uses `system.replaceDependencies` to substitute the
