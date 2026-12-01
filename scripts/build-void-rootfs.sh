@@ -145,8 +145,9 @@ if [[ "$dm" == greetd-dux ]]; then
     grep -Fxq 'spawn-at-startup "dms" "run"' "$T/etc/niri/config.kdl"
     grep -Fxq 'spawn-at-startup "pipewire"' "$T/etc/niri/config.kdl"
     grep -Fxq 'Exec=niri-session' "$T/usr/share/wayland-sessions/niri.desktop"
-    ch chpst -u "$USERNAME" /usr/local/bin/niri-session validate -c /etc/niri/config.kdl
-    ch chpst -u "$USERNAME" /usr/bin/dms --version
+    ch chpst -u "$USERNAME" /usr/bin/test -x /usr/local/bin/niri-session
+    ch chpst -u "$USERNAME" /usr/bin/niri validate -c /etc/niri/config.kdl
+    ch chpst -u "$USERNAME" /usr/bin/env HOME="/home/$USERNAME" /usr/bin/dms --version
     ch chpst -u _greeter /usr/bin/dms-greeter version
     ch chpst -u _greeter /usr/bin/test -w /var/cache/dms-greeter
 fi
