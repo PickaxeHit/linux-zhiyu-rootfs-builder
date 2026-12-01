@@ -136,8 +136,11 @@ if [[ "$dm" == greetd-dux ]]; then
     install -Dm644 "$template/niri.desktop" "$T/usr/local/share/wayland-sessions/niri.desktop"
     ch usermod -aG video,input _greeter
     ch install -d -m750 -o _greeter -g "$(ch id -gn _greeter)" /var/cache/dms-greeter
+    ch xbps-pkgdb greetd
     if ! grep -Eq '^[[:space:]]*session[[:space:]].*pam_rundir\.so' "$T/etc/pam.d/greetd"; then
         printf '\nsession optional pam_rundir.so\n' >> "$T/etc/pam.d/greetd"
+        # Void packages this PAM file as immutable. Preserve the local policy on upgrade.
+        printf 'noextract=/etc/pam.d/greetd\n' > "$T/etc/xbps.d/31-greetd-pam.conf"
     fi
     rm -f "$svdir/agetty-tty1" "$svdir/seatd"
     # Keep the standard service name so dms-greeter enable sees it too.
