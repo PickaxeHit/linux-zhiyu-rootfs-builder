@@ -121,8 +121,9 @@ chmod 440 "$T/etc/sudoers.d/10-wheel"
 svdir="$T/etc/runit/runsvdir/default"
 install -d "$svdir"
 enable() {
-    test -x "$T/etc/sv/$1/run" || { echo "Missing runit service: $1" >&2; exit 1; }
-    ln -sfn "/etc/sv/$1" "$svdir/$1"
+    local service=${2:-$1}
+    test -x "$T/etc/sv/$service/run" || { echo "Missing runit service: $service" >&2; exit 1; }
+    ln -sfn "/etc/sv/$service" "$svdir/$1"
 }
 rm -f "$svdir/dhcpcd" "$svdir/wpa_supplicant"
 for svc in dbus elogind NetworkManager bluetoothd sshd chronyd hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd zhiyu-sensord; do enable "$svc"; done
@@ -138,7 +139,9 @@ if [[ "$dm" == greetd-dux ]]; then
     if ! grep -Eq '^[[:space:]]*session[[:space:]].*pam_rundir\.so' "$T/etc/pam.d/greetd"; then
         printf '\nsession optional pam_rundir.so\n' >> "$T/etc/pam.d/greetd"
     fi
-    rm -f "$svdir/agetty-tty1" "$svdir/greetd" "$svdir/seatd"
+    rm -f "$svdir/agetty-tty1" "$svdir/seatd"
+    # Keep the standard service name so dms-greeter enable sees it too.
+    enable greetd "$dm"
 
     # Use the packaged default bindings and let per-user config override them.
     install -d "$T/etc/niri"
@@ -154,10 +157,10 @@ if [[ "$dm" == greetd-dux ]]; then
     ch chpst -u _greeter /usr/bin/test -w /var/cache/dms-greeter
 fi
 if [[ -n "$dm" ]]; then
-    enable "$dm"
     # Do not run a second system-wide audio daemon: use the user session.
     install -d "$T/etc/pipewire/pipewire.conf.d" "$T/etc/alsa/conf.d"
     if [[ "$dm" != greetd-dux ]]; then
+        enable "$dm"
         install -d "$T/etc/xdg/autostart"
         test -f "$T/usr/share/applications/pipewire.desktop"
         ln -sfn /usr/share/applications/pipewire.desktop "$T/etc/xdg/autostart/pipewire.desktop"
