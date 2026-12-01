@@ -4,12 +4,7 @@ set -eo pipefail
 MIRROR=http://deb.debian.org/debian
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "invalid username"; exit 1; }
 [[ "$HOST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || { echo "invalid hostname"; exit 1; }
-if ! [[ "$PACKAGE_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] ||
-  [[ "${PACKAGE_REPOSITORY#*/}" = . || "${PACKAGE_REPOSITORY#*/}" = .. ]]; then
-  echo "Invalid package repository. Use owner/repo." >&2
-  exit 1
-fi
-PACKAGE_REPO_BASE="https://github.com/$PACKAGE_REPOSITORY/releases/download/repo-apt"
+PACKAGE_REPO_BASE=$(bash "$(dirname "${BASH_SOURCE[0]}")/bsp-source.sh" debian)
 
 T="$PWD/target"
 mkdir -p "$T"
@@ -179,7 +174,12 @@ ch systemctl set-default graphical.target
 # enable a "linked" unit.
 ch systemctl enable ssh
 
-printf 'deb [arch=arm64 trusted=yes] %s ./\n' "$PACKAGE_REPO_BASE" |
+if [[ ${BSP_PACKAGE_SOURCE:-github} == gitlab ]]; then
+  repo_suite='zhiyu main'
+else
+  repo_suite=./
+fi
+printf 'deb [arch=arm64 trusted=yes] %s %s\n' "$PACKAGE_REPO_BASE" "$repo_suite" |
   sudo tee "$T/etc/apt/sources.list.d/zhiyu.list" >/dev/null
 ch apt-get update
 # Match the official camera library ABI, not the suite name.

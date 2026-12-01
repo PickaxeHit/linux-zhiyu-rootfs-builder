@@ -21,12 +21,7 @@ fi
 TARBALL_URL=$BOOTSTRAP_DIR/$F
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "invalid username"; exit 1; }
 [[ "$HOST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || { echo "invalid hostname"; exit 1; }
-if ! [[ "$PACKAGE_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] ||
-  [[ "${PACKAGE_REPOSITORY#*/}" = . || "${PACKAGE_REPOSITORY#*/}" = .. ]]; then
-  echo "Invalid package repository. Use owner/repo." >&2
-  exit 1
-fi
-PACKAGE_REPO_BASE="https://github.com/$PACKAGE_REPOSITORY/releases/download/repo-pacman"
+PACKAGE_REPO_BASE=$(bash "$(dirname "${BASH_SOURCE[0]}")/bsp-source.sh" arch)
 
 B="$PWD/bootstrap"   # temporary Arch Port bootstrap environment
 T="$PWD/target"      # the new system, installed with pacstrap

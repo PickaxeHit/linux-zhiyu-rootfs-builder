@@ -28,8 +28,13 @@ on:
         description: BSP repository (owner/repo)
         type: string
         default: PickaxeHit/linux-zhiyu
+      package_source:
+        description: Zhiyu package source
+        type: choice
+        options: [github, gitlab]
+        default: github
       package_repository:
-        description: Cache repository (owner/repo)
+        description: GitHub cache repository (owner/repo)
         type: string
         default: PickaxeHit/linux-zhiyu-pkgs
 
@@ -42,26 +47,32 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     env:
+      ZHIYU_BSP_CACHE_PUBLIC_KEY: ${{ vars.ZHIYU_BSP_CACHE_PUBLIC_KEY }}
       DESKTOP: ${{ inputs.desktop || 'minimal' }}
       CONFIGURATION: ${{ inputs.configuration || 'flake' }}
       ROOTFS_USERNAME: ${{ inputs.username }}
       ROOTFS_HOSTNAME: ${{ inputs.hostname }}
       BSP_REPOSITORY: ${{ inputs.bsp_repository || 'PickaxeHit/linux-zhiyu' }}
+      BSP_PACKAGE_SOURCE: ${{ inputs.package_source }}
       PACKAGE_REPOSITORY: ${{ inputs.package_repository || 'PickaxeHit/linux-zhiyu-pkgs' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Validate repository inputs
+      - name: Resolve BSP binary cache
+        id: bsp-cache
         run: |
-          for repository in "$BSP_REPOSITORY" "$PACKAGE_REPOSITORY"; do
-            [[ "$repository" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] || exit 1
-            case "${repository#*/}" in .|..) exit 1;; esac
-          done
+          url=$(scripts/bsp-source.sh nixos)
+          if [[ -n "$ZHIYU_BSP_CACHE_PUBLIC_KEY" ]]; then
+            echo "url=$url" >> "$GITHUB_OUTPUT"
+          elif [[ "$BSP_PACKAGE_SOURCE" == gitlab ]]; then
+            echo 'Set ZHIYU_BSP_CACHE_PUBLIC_KEY to use the GitLab binary cache.' >&2
+            exit 1
+          fi
       - uses: cachix/install-nix-action@d698718aa798980d17dd749f03beae0b51183399
         with:
           extra_nix_config: |
-            extra-substituters = ${{ vars.ZHIYU_BSP_CACHE_PUBLIC_KEY != '' && format('https://github.com/{0}/releases/download/nix-cache-index/', env.PACKAGE_REPOSITORY) || '' }}
+            extra-substituters = ${{ steps.bsp-cache.outputs.url }}
             extra-trusted-public-keys = ${{ vars.ZHIYU_BSP_CACHE_PUBLIC_KEY }}
       - name: Validate build scripts
         run: |

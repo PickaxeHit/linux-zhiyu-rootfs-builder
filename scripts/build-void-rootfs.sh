@@ -3,8 +3,7 @@ set -euo pipefail
 [[ $(id -u) == 0 && $(xbps-uhelper arch) == aarch64 ]] || { echo 'Use a native aarch64 glibc Void container as root' >&2; exit 2; }
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$USERNAME" != root ]] || exit 2
 [[ "$HOST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2
-[[ "$PACKAGE_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] || exit 2
-case "${PACKAGE_REPOSITORY#*/}" in .|..) exit 2;; esac
+BSP=$(bash "$(dirname "${BASH_SOURCE[0]}")/bsp-source.sh" void)
 # chpasswd consumes one username:password record per line.
 if [[ -z "$PASSWORD" || "$PASSWORD" == *$'\n'* || "$PASSWORD" == *$'\r'* ]]; then
     echo 'Initial password must be nonempty and contain no line breaks' >&2
@@ -16,7 +15,6 @@ case "$DESKTOP" in
     none) desktop=(); dm= ;;
     *) exit 2 ;;
 esac
-BSP="https://github.com/$PACKAGE_REPOSITORY/releases/download/repo-xbps/"
 OFFICIAL=https://repo-default.voidlinux.org/current/aarch64
 T=$(mktemp -d)
 # Keep downloaded packages outside the filesystem that will be archived.

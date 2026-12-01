@@ -25,8 +25,13 @@ on:
         description: Hostname
         type: string
         default: fedora
+      package_source:
+        description: Zhiyu package source
+        type: choice
+        options: [github, gitlab]
+        default: github
       package_repository:
-        description: Package repository (owner/repo)
+        description: GitHub package repository (owner/repo)
         type: string
         default: PickaxeHit/linux-zhiyu-pkgs
 
@@ -47,13 +52,14 @@ jobs:
           USERNAME: ${{ inputs.username }}
           PASSWORD: ${{ secrets.ROOTFS_PASSWORD || inputs.password }}
           HOST_NAME: ${{ inputs.hostname }}
+          BSP_PACKAGE_SOURCE: ${{ inputs.package_source }}
           PACKAGE_REPOSITORY: ${{ inputs.package_repository }}
         run: |
           set -euo pipefail
           echo "::add-mask::$PASSWORD"
           case "$RELEASE" in 44|45|rawhide) ;; *) exit 2 ;; esac
           docker run --rm --privileged \
-            -e RELEASE -e DESKTOP -e USERNAME -e PASSWORD -e HOST_NAME -e PACKAGE_REPOSITORY \
+            -e RELEASE -e DESKTOP -e USERNAME -e PASSWORD -e HOST_NAME -e PACKAGE_REPOSITORY -e BSP_PACKAGE_SOURCE \
             -v "$PWD:/work" -w /work "quay.io/fedora/fedora:$RELEASE" \
             bash scripts/build-fedora-rootfs.sh
       - uses: actions/upload-artifact@v4

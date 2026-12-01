@@ -32,6 +32,7 @@ in
     "nix-command"
     "flakes"
   ];
+@BSP_CACHE@
   nix.channel.enable = false;
   # Make the traditional rebuild use the same pinned nixpkgs as the Flake.
   nix.registry.nixpkgs.to = {

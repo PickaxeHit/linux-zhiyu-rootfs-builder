@@ -3,9 +3,7 @@ set -euo pipefail
 
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Invalid username" >&2; exit 2; }
 [[ "$HOST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || { echo "Invalid hostname" >&2; exit 2; }
-[[ "$PACKAGE_REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] ||
-    { echo "Invalid package repository. Use owner/repo." >&2; exit 2; }
-case "${PACKAGE_REPOSITORY#*/}" in .|..) exit 2 ;; esac
+repo_base=$(bash "$(dirname "${BASH_SOURCE[0]}")/bsp-source.sh" fedora)
 
 case "$DESKTOP" in
     kde) desktop=(@kde-desktop @kde-apps @kde-media) display_manager=plasmalogin.service ;;
@@ -24,12 +22,6 @@ dnf -y install tar xz policycoreutils
 target=$(mktemp -d)
 trap 'umount -R "$target/dev" 2>/dev/null || true; umount "$target/proc" 2>/dev/null || true' EXIT
 repo=/etc/yum.repos.d/zhiyu.repo
-repo_base="https://github.com/$PACKAGE_REPOSITORY/releases/download/"
-case "$PACKAGE_REPOSITORY" in
-    PickaxeHit/linux-zhiyu|PickaxeHit/linux-zhiyu-next)
-        repo_base="https://raw.githubusercontent.com/$PACKAGE_REPOSITORY/rpm-repodata/fedora/"
-        ;;
-esac
 cat > "$repo" <<REPO
 [zhiyu]
 name=Zhiyu device packages

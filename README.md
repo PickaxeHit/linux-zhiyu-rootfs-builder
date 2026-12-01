@@ -38,6 +38,18 @@ to the rootfs's `/etc/shadow` outside the Nix store. NixOS creates the accounts
 at first boot and preserves the password, including future changes made with
 `passwd`.
 
+## Zhiyu package source
+
+Every build workflow has a **Zhiyu package source** input. The default,
+`github`, uses the release assets in the selected GitHub package repository.
+Choose `gitlab` to use the public Zhiyu package registry instead. The selection
+is saved in the resulting system's package manager configuration. Distribution
+bootstrap and upstream package sources are configured independently.
+
+Debian uses the `zhiyu main` suite on GitLab and the flat source on GitHub.
+NixOS uses the same BSP cache public key for either host. Its official Nix
+substituter remains enabled.
+
 ## Deploy a matched set
 
 1. Check `SHA256SUMS` and confirm the build details in `manifest.json`. Preserve

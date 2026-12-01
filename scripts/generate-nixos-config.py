@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 
 
 DESKTOPS = {
@@ -32,7 +33,21 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", hostname):
         parser.error("invalid hostname")
 
-    templates = Path(__file__).resolve().parents[1] / "templates/nixos"
+    repo = Path(__file__).resolve().parents[1]
+    cache_url = subprocess.check_output(
+        [repo / "scripts/bsp-source.sh", "nixos"], text=True
+    ).strip()
+    key = os.environ.get("ZHIYU_BSP_CACHE_PUBLIC_KEY", "").strip()
+    if key and not re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9+/]{43}=", key):
+        parser.error("invalid BSP cache public key")
+    if os.environ.get("BSP_PACKAGE_SOURCE") == "gitlab" and not key:
+        parser.error("GitLab binary cache requires ZHIYU_BSP_CACHE_PUBLIC_KEY")
+    cache = (
+        f"  nix.settings.extra-substituters = [ {json.dumps(cache_url)} ];\n"
+        f"  nix.settings.extra-trusted-public-keys = [ {json.dumps(key)} ];\n"
+        if key else ""
+    )
+    templates = repo / "templates/nixos"
     config = args.directory / "config"
     config.mkdir()
     desktop = "".join(
@@ -42,6 +57,7 @@ def main():
     body = (templates / "configuration.nix.in").read_text()
     body = body.replace("@USERNAME@", json.dumps(username))
     body = body.replace("@HOSTNAME@", json.dumps(hostname))
+    body = body.replace("@BSP_CACHE@\n", cache)
     body = body.replace("@DESKTOP@\n", desktop + "\n" if desktop else "")
     (config / "configuration.nix").write_text(body)
     flake = (templates / "flake.nix.in").read_text().replace("@HOSTNAME@", json.dumps(hostname))
