@@ -131,6 +131,8 @@ if [[ "$dm" == greetd-dux ]]; then
     install -Dm644 "$template/greetd.toml" "$T/etc/greetd/config.toml"
     install -Dm755 "$template/greetd-dux.run" "$T/etc/sv/greetd-dux/run"
     install -Dm755 "$template/niri-session" "$T/usr/local/bin/niri-session"
+    # Shadow Void's session entry so the greeter starts a user D-Bus session.
+    install -Dm644 "$template/niri.desktop" "$T/usr/local/share/wayland-sessions/niri.desktop"
     ch usermod -aG video,input _greeter
     ch install -d -m750 -o _greeter -g "$(ch id -gn _greeter)" /var/cache/dms-greeter
     if ! grep -Eq '^[[:space:]]*session[[:space:]].*pam_rundir\.so' "$T/etc/pam.d/greetd"; then
@@ -144,10 +146,10 @@ if [[ "$dm" == greetd-dux ]]; then
         -e 's/alacritty/foot/g' "$T/usr/share/examples/niri/default-config.kdl" > "$T/etc/niri/config.kdl"
     grep -Fxq 'spawn-at-startup "dms" "run"' "$T/etc/niri/config.kdl"
     grep -Fxq 'spawn-at-startup "pipewire"' "$T/etc/niri/config.kdl"
-    grep -Fxq 'Exec=niri-session' "$T/usr/share/wayland-sessions/niri.desktop"
-    ch chpst -u "$USERNAME" /usr/bin/test -x /usr/local/bin/niri-session
+    niri_session=$(sed -n 's/^Exec=//p' "$T/usr/local/share/wayland-sessions/niri.desktop")
+    ch chpst -u "$USERNAME" /usr/bin/test -x "$niri_session"
     ch chpst -u "$USERNAME" /usr/bin/niri validate -c /etc/niri/config.kdl
-    ch chpst -u "$USERNAME" /usr/bin/env HOME="/home/$USERNAME" /usr/bin/dms --version
+    ch chpst -u "$USERNAME" /usr/bin/env HOME="/home/$USERNAME" /usr/bin/dms version
     ch chpst -u _greeter /usr/bin/dms-greeter version
     ch chpst -u _greeter /usr/bin/test -w /var/cache/dms-greeter
 fi
