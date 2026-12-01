@@ -1,0 +1,5 @@
+#!/bin/sh
+sv check dbus >/dev/null || exit 1
+sv check elogind >/dev/null || exit 1
+export PATH=/usr/local/bin:/usr/bin:/bin
+exec /usr/bin/greetd

@@ -32,6 +32,6 @@ with tempfile.TemporaryDirectory() as tmp:
     (out / (fingerprint + ".plist")).write_bytes(plistlib.dumps({
         "public-key": pem,
         "public-key-size": int(bits),
-        "signature-by": "Zhiyu Void BSP test",
+        "signature-by": sys.argv[2] if len(sys.argv) > 2 else "Zhiyu Void BSP",
     }))
     print("Trusted XBPS RSA fingerprint:", fingerprint)

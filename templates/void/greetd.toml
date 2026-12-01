@@ -1,0 +1,6 @@
+[terminal]
+vt = 1
+
+[default_session]
+user = "_greeter"
+command = "env LIBSEAT_BACKEND=logind DMS_VOID=1 dms-greeter --command niri --cache-dir /var/cache/dms-greeter"

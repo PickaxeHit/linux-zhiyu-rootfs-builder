@@ -6,7 +6,7 @@ on:
       desktop:
         description: Desktop
         type: choice
-        options: [kde, gnome, none]
+        options: [kde, gnome, niri-dux-experimental, none]
         default: kde
       username:
         description: Username
@@ -45,11 +45,16 @@ jobs:
       - name: Validate public key and build script
         env:
           ZHIYU_BSP_VOID_PUBLIC_KEY: ${{ vars.ZHIYU_BSP_VOID_PUBLIC_KEY }}
+          DESKTOP: ${{ inputs.desktop }}
         run: |
           set -euo pipefail
           : "${ZHIYU_BSP_VOID_PUBLIC_KEY:?Set Actions variable ZHIYU_BSP_VOID_PUBLIC_KEY to the BSP RSA public key}"
           bash -n scripts/build-void-rootfs.sh
           python3 scripts/void-public-key.py "$RUNNER_TEMP/void-keys"
+          if [[ "$DESKTOP" == niri-dux-experimental ]]; then
+            ZHIYU_BSP_VOID_PUBLIC_KEY="$(<templates/void/voidlinuxcn-public.pem)" \
+              python3 scripts/void-public-key.py "$RUNNER_TEMP/void-keys/voidlinuxcn" voidlinuxcn
+          fi
       - name: Build and package the rootfs
         env:
           DESKTOP: ${{ inputs.desktop || 'none' }}

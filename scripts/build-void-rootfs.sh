@@ -12,10 +12,15 @@ fi
 case "$DESKTOP" in
     kde) desktop=(kde-plasma kde-baseapps sddm xorg-minimal xorg-server-xwayland plasma-keyboard); dm=sddm ;;
     gnome) desktop=(gnome-core gnome-console gnome-text-editor gnome-calculator gnome-system-monitor xorg-server-xwayland); dm=gdm ;;
+    niri-dux-experimental)
+        desktop=(niri greetd foot fuzzel swaylock xwayland-satellite brightnessctl playerctl
+                 xdg-desktop-portal-gnome xdg-desktop-portal-gtk qt6-virtualkeyboard)
+        dm=greetd-dux ;;
     none) desktop=(); dm= ;;
     *) exit 2 ;;
 esac
 OFFICIAL=https://repo-default.voidlinux.org/current/aarch64
+VOIDLINUXCN=https://gitlab.com/api/v4/projects/89736315/packages/generic/xbps/current
 T=$(mktemp -d)
 # Keep downloaded packages outside the filesystem that will be archived.
 build_cache=$(mktemp -d)
@@ -76,6 +81,11 @@ apps=(bash sudo vim NetworkManager bluez dbus elogind polkit rtkit chrony
       alsa-utils alsa-ucm-conf mesa-freedreno-dri mesa-vulkan-freedreno mesa-opencl
       vulkan-loader libva-utils noto-fonts-ttf noto-fonts-cjk noto-fonts-emoji)
 ch xbps-install -y -R "$BSP" "${apps[@]}" "${desktop[@]}" </dev/null
+if [[ "$dm" == greetd-dux ]]; then
+    install -m644 /bsp-keys/voidlinuxcn/62:5a:f4:ab:ac:6b:22:e1:6f:fa:30:1a:8e:d5:04:e0.plist "$T/var/db/xbps/keys/"
+    ch xbps-install -Sy -R "$VOIDLINUXCN" dms dux-greeter dux-icons </dev/null
+    printf 'repository=%s\n' "$VOIDLINUXCN" > "$T/etc/xbps.d/30-voidlinuxcn.conf"
+fi
 # Complete pending package configuration, and prefer the POSIX dash shell.
 ch xbps-reconfigure -a
 ch xbps-alternatives -s dash
@@ -116,12 +126,40 @@ enable() {
 }
 rm -f "$svdir/dhcpcd" "$svdir/wpa_supplicant"
 for svc in dbus elogind NetworkManager bluetoothd sshd chronyd hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd zhiyu-sensord; do enable "$svc"; done
+if [[ "$dm" == greetd-dux ]]; then
+    template="$(dirname "${BASH_SOURCE[0]}")/../templates/void"
+    install -Dm644 "$template/greetd.toml" "$T/etc/greetd/config.toml"
+    install -Dm755 "$template/greetd-dux.run" "$T/etc/sv/greetd-dux/run"
+    install -Dm755 "$template/niri-session" "$T/usr/local/bin/niri-session"
+    ch usermod -aG video,input _greeter
+    ch install -d -m750 -o _greeter -g "$(ch id -gn _greeter)" /var/cache/dms-greeter
+    if ! grep -Eq '^[[:space:]]*session[[:space:]].*pam_rundir\.so' "$T/etc/pam.d/greetd"; then
+        printf '\nsession optional pam_rundir.so\n' >> "$T/etc/pam.d/greetd"
+    fi
+    rm -f "$svdir/agetty-tty1" "$svdir/greetd" "$svdir/seatd"
+
+    # Use the packaged default bindings and let per-user config override them.
+    install -d "$T/etc/niri"
+    sed -e 's/^spawn-at-startup "waybar"$/spawn-at-startup "dms" "run"\nspawn-at-startup "pipewire"/' \
+        -e 's/alacritty/foot/g' "$T/usr/share/examples/niri/default-config.kdl" > "$T/etc/niri/config.kdl"
+    grep -Fxq 'spawn-at-startup "dms" "run"' "$T/etc/niri/config.kdl"
+    grep -Fxq 'spawn-at-startup "pipewire"' "$T/etc/niri/config.kdl"
+    grep -Fxq 'Exec=niri-session' "$T/usr/share/wayland-sessions/niri.desktop"
+    ch chpst -u "$USERNAME" /usr/local/bin/niri-session validate -c /etc/niri/config.kdl
+    ch chpst -u "$USERNAME" /usr/bin/dms --version
+    ch chpst -u _greeter /usr/bin/dms-greeter version
+    ch chpst -u _greeter /usr/bin/test -w /var/cache/dms-greeter
+fi
 if [[ -n "$dm" ]]; then
     enable "$dm"
     # Do not run a second system-wide audio daemon: use the user session.
-    install -d "$T/etc/xdg/autostart" "$T/etc/pipewire/pipewire.conf.d" "$T/etc/alsa/conf.d"
-    for file in /usr/share/applications/pipewire.desktop /usr/share/examples/pipewire/20-pipewire-pulse.conf /usr/share/examples/wireplumber/10-wireplumber.conf /usr/share/alsa/alsa.conf.d/50-pipewire.conf /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf; do test -f "$T$file"; done
-    ln -sfn /usr/share/applications/pipewire.desktop "$T/etc/xdg/autostart/pipewire.desktop"
+    install -d "$T/etc/pipewire/pipewire.conf.d" "$T/etc/alsa/conf.d"
+    if [[ "$dm" != greetd-dux ]]; then
+        install -d "$T/etc/xdg/autostart"
+        test -f "$T/usr/share/applications/pipewire.desktop"
+        ln -sfn /usr/share/applications/pipewire.desktop "$T/etc/xdg/autostart/pipewire.desktop"
+    fi
+    for file in /usr/share/examples/pipewire/20-pipewire-pulse.conf /usr/share/examples/wireplumber/10-wireplumber.conf /usr/share/alsa/alsa.conf.d/50-pipewire.conf /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf; do test -f "$T$file"; done
     ln -sfn /usr/share/examples/pipewire/20-pipewire-pulse.conf "$T/etc/pipewire/pipewire.conf.d/20-pipewire-pulse.conf"
     ln -sfn /usr/share/examples/wireplumber/10-wireplumber.conf "$T/etc/pipewire/pipewire.conf.d/10-wireplumber.conf"
     ln -sfn /usr/share/alsa/alsa.conf.d/50-pipewire.conf "$T/etc/alsa/conf.d/50-pipewire.conf"
