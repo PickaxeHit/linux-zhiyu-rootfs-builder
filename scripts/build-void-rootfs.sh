@@ -4,6 +4,8 @@ set -euo pipefail
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$USERNAME" != root ]] || exit 2
 [[ "$HOST_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || exit 2
 BSP=$(bash "$(dirname "${BASH_SOURCE[0]}")/bsp-source.sh" void)
+# XBPS appends its own slash before repository filenames.
+BSP=${BSP%/}
 # chpasswd consumes one username:password record per line.
 if [[ -z "$PASSWORD" || "$PASSWORD" == *$'\n'* || "$PASSWORD" == *$'\r'* ]]; then
     echo 'Initial password must be nonempty and contain no line breaks' >&2
