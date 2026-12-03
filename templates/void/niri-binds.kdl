@@ -1,0 +1,17 @@
+binds {
+    XF86PowerOff repeat=false hotkey-overlay-title="Power menu" {
+        spawn "dms" "ipc" "call" "powermenu" "toggle"
+    }
+    XF86AudioRaiseVolume allow-when-locked=true hotkey-overlay-title="Raise volume by 5%" {
+        spawn "dms" "ipc" "call" "audio" "increment" "5"
+    }
+    XF86AudioLowerVolume allow-when-locked=true hotkey-overlay-title="Lower volume by 5%" {
+        spawn "dms" "ipc" "call" "audio" "decrement" "5"
+    }
+    XF86AudioMute allow-when-locked=true hotkey-overlay-title="Mute or unmute audio" {
+        spawn "dms" "ipc" "call" "audio" "mute"
+    }
+    XF86AudioMicMute allow-when-locked=true hotkey-overlay-title="Mute or unmute microphone" {
+        spawn "dms" "ipc" "call" "audio" "micmute"
+    }
+}

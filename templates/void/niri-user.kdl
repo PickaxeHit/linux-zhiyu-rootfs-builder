@@ -1,0 +1,8 @@
+include "/etc/niri/config.kdl"
+
+input {
+    disable-power-key-handling
+}
+
+// DMS Settings → Input → Keyboard shortcuts edits the included bindings.
+include "dms/binds.kdl"

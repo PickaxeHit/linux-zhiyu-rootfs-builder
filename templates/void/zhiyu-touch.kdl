@@ -1,0 +1,5 @@
+input {
+    touch {
+        map-to-output "DSI-1"
+    }
+}

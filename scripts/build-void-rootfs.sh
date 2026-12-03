@@ -15,8 +15,9 @@ case "$DESKTOP" in
     kde) desktop=(kde-plasma kde-baseapps sddm xorg-minimal xorg-server-xwayland plasma-keyboard); dm=sddm ;;
     gnome) desktop=(gnome-core gnome-console gnome-text-editor gnome-calculator gnome-system-monitor xorg-server-xwayland); dm=gdm ;;
     niri-dux-experimental)
-        desktop=(niri greetd foot fuzzel swaylock xwayland-satellite brightnessctl playerctl
-                 xdg-desktop-portal-gnome xdg-desktop-portal-gtk qt6-virtualkeyboard)
+        desktop=(greetd foot fuzzel swaylock xwayland-satellite brightnessctl playerctl
+                 xdg-desktop-portal-gnome xdg-desktop-portal-gtk
+                 qt6-virtualkeyboard qt6-multimedia upower)
         dm=greetd-dux ;;
     none) desktop=(); dm= ;;
     *) exit 2 ;;
@@ -82,12 +83,26 @@ apps=(bash sudo vim NetworkManager bluez dbus elogind polkit rtkit chrony
       pipewire wireplumber wireplumber-elogind alsa-pipewire libspa-bluetooth
       alsa-utils alsa-ucm-conf mesa-freedreno-dri mesa-vulkan-freedreno mesa-opencl
       vulkan-loader libva-utils noto-fonts-ttf noto-fonts-cjk noto-fonts-emoji)
-ch xbps-install -y -R "$BSP" "${apps[@]}" "${desktop[@]}" </dev/null
 if [[ "$dm" == greetd-dux ]]; then
+    template="$(dirname "${BASH_SOURCE[0]}")/../templates/void"
     install -m644 /bsp-keys/voidlinuxcn/62:5a:f4:ab:ac:6b:22:e1:6f:fa:30:1a:8e:d5:04:e0.plist "$T/var/db/xbps/keys/"
-    ch xbps-install -Sy -R "$VOIDLINUXCN" dms dux-greeter dux-icons </dev/null
     printf 'repository=%s\n' "$VOIDLINUXCN" > "$T/etc/xbps.d/30-voidlinuxcn.conf"
+    vcn_patched=(niri qt6-wayland-client)
+    ch xbps-install -Sy -R "$VOIDLINUXCN" "${vcn_patched[@]}" dms dux-greeter dux-icons </dev/null
+    for pkg in "${vcn_patched[@]}"; do
+        repository=$(ch xbps-query -p repository "$pkg")
+        if [[ "${repository%/}" != "$VOIDLINUXCN" ]]; then
+            echo "Expected the patched $pkg from Void Linux CN, got: $repository" >&2
+            exit 1
+        fi
+        ch xbps-pkgdb -m repolock "$pkg"
+        ch xbps-query -p pkgver "$pkg"
+    done
+    # useradd copies these into the new user's writable DMS/Niri configuration.
+    install -Dm644 "$template/niri-user.kdl" "$T/etc/skel/.config/niri/config.kdl"
+    install -Dm644 "$template/niri-binds.kdl" "$T/etc/skel/.config/niri/dms/binds.kdl"
 fi
+ch xbps-install -y -R "$BSP" "${apps[@]}" "${desktop[@]}" </dev/null
 # Complete pending package configuration, and prefer the POSIX dash shell.
 ch xbps-reconfigure -a
 ch xbps-alternatives -s dash
@@ -130,9 +145,12 @@ enable() {
 rm -f "$svdir/dhcpcd" "$svdir/wpa_supplicant"
 for svc in dbus elogind NetworkManager bluetoothd sshd chronyd hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd zhiyu-sensord; do enable "$svc"; done
 if [[ "$dm" == greetd-dux ]]; then
-    template="$(dirname "${BASH_SOURCE[0]}")/../templates/void"
     install -Dm644 "$template/greetd.toml" "$T/etc/greetd/config.toml"
     install -Dm755 "$template/greetd-dux.run" "$T/etc/sv/greetd-dux/run"
+    install -Dm644 "$template/zhiyu-touch.kdl" "$T/etc/niri/zhiyu-touch.kdl"
+    ln -s /etc/niri/zhiyu-touch.kdl "$T/etc/greetd/niri_overrides.kdl"
+    install -Dm644 "$template/90-zhiyu-dux-power-key.conf" \
+        "$T/etc/elogind/logind.conf.d/90-zhiyu-dux-power-key.conf"
     install -Dm755 "$template/niri-session" "$T/usr/local/bin/niri-session"
     # Shadow Void's session entry so the greeter starts a user D-Bus session.
     install -Dm644 "$template/niri.desktop" "$T/usr/local/share/wayland-sessions/niri.desktop"
@@ -149,17 +167,31 @@ if [[ "$dm" == greetd-dux ]]; then
     enable greetd "$dm"
 
     # Use the packaged default bindings and let per-user config override them.
-    install -d "$T/etc/niri"
     sed -e 's/^spawn-at-startup "waybar"$/spawn-at-startup "dms" "run"\nspawn-at-startup "pipewire"/' \
         -e 's/alacritty/foot/g' "$T/usr/share/examples/niri/default-config.kdl" > "$T/etc/niri/config.kdl"
+    printf '\ninclude "zhiyu-touch.kdl"\n' >> "$T/etc/niri/config.kdl"
     grep -Fxq 'spawn-at-startup "dms" "run"' "$T/etc/niri/config.kdl"
     grep -Fxq 'spawn-at-startup "pipewire"' "$T/etc/niri/config.kdl"
     niri_session=$(sed -n 's/^Exec=//p' "$T/usr/local/share/wayland-sessions/niri.desktop")
     ch chpst -u "$USERNAME" /usr/bin/test -x "$niri_session"
     ch chpst -u "$USERNAME" /usr/bin/niri validate -c /etc/niri/config.kdl
+    ch chpst -u "$USERNAME" /usr/bin/niri validate -c "/home/$USERNAME/.config/niri/config.kdl"
+    ch chpst -u "$USERNAME" /usr/bin/test -w "/home/$USERNAME/.config/niri/dms/binds.kdl"
+    ch chpst -u _greeter /usr/bin/niri validate -c /etc/greetd/niri_overrides.kdl
     ch chpst -u "$USERNAME" /usr/bin/env HOME="/home/$USERNAME" /usr/bin/dms version
     ch chpst -u _greeter /usr/bin/dms-greeter version
     ch chpst -u _greeter /usr/bin/test -w /var/cache/dms-greeter
+    ch xbps-query -p pkgver upower
+    qt_core=$(ch xbps-query -p pkgver qt6-core)
+    qt_core=${qt_core#qt6-core-}
+    for pkg in qt6-wayland-client qt6-multimedia; do
+        qt_component=$(ch xbps-query -p pkgver "$pkg")
+        qt_component=${qt_component#"$pkg"-}
+        if [[ "${qt_component%_*}" != "${qt_core%_*}" ]]; then
+            echo "Qt version mismatch: $pkg-$qt_component / qt6-core-$qt_core" >&2
+            exit 1
+        fi
+    done
 fi
 if [[ -n "$dm" ]]; then
     # Do not run a second system-wide audio daemon: use the user session.
