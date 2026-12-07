@@ -226,10 +226,10 @@ echo "libcamera ABI series: Port=$upstream_abi Zhiyu=$bsp_abi"
 c pacman -Su --needed --noconfirm --ask=4 \
   linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware \
   libcamera-zhiyu zhiyu-sensord linux-zhiyu-images \
-  sensh qcom-va-driver
+  sensh qcom-va-driver qslotguard
 # The sensh package has an exact QRTR upstream-version dependency.
 # Pacman rejects a newer incompatible AUR version rather than installing it.
-c pacman -Q qrtr qbootctl hexagonrpcd
+c pacman -Q qrtr qslotguard hexagonrpcd
 sudo bash scripts/install-fastrpc-units.sh "$T"
 c systemd-sysusers
 c install -d -o fastrpc -g fastrpc -m 755 /usr/share/qcom/sensors/registry
@@ -293,37 +293,25 @@ c systemctl set-default graphical.target
 # sshd is how a headless board is reached at all
 c systemctl enable sshd
 
-# mark the booted slot successful on every boot
-sudo tee "$T/etc/systemd/system/qbootctl-mark-success.service" >/dev/null <<'EOF'
-[Unit]
-Description=Mark current boot slot as successful (qbootctl -m)
-After=local-fs.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/qbootctl -m
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-EOF
-c systemctl enable qbootctl-mark-success.service
+# Enable the packaged oneshot for the actual boot.
+c systemctl enable qsg-mark-successful.service
+c test ! -e /usr/bin/qbootctl
 
 # ---- 6. verify what we promised ----
 c pacman -Qq | grep -E '^linux($|-)' || echo "no linux* packages installed"
-c systemctl is-enabled NetworkManager bluetooth qbootctl-mark-success ${DM:+$DM}
+c systemctl is-enabled NetworkManager bluetooth qsg-mark-successful.service ${DM:+$DM}
 find "$T/usr/lib/firmware" -type f | wc -l
 find "$T/usr/share/alsa/ucm2/conf.d/sm8750" -type f | wc -l
 c getent group wheel
 c systemctl get-default
 echo "--- packages that matter:"
-c pacman -Q qbootctl qcom-va-driver sensh hexagonrpcd qrtr libcamera-zhiyu zhiyu-sensord
+c pacman -Q qslotguard qcom-va-driver sensh hexagonrpcd qrtr libcamera-zhiyu zhiyu-sensord
 # Check dynamic dependencies of the board-specific programs and camera libs.
 c bash -ec '
   shopt -s nullglob
   camera_libs=(/usr/lib/libcamera.so.*)
   ((${#camera_libs[@]})) || { echo "No libcamera shared library installed" >&2; exit 1; }
-  for f in /usr/bin/qbootctl /usr/bin/hexagonrpcd /usr/bin/qrtr-lookup /usr/bin/zhiyu-sensord /usr/bin/sensh /usr/lib/dri/qcom_drv_video.so /usr/lib/libcamera*.so* /usr/lib/spa-0.2/libcamera/*.so /usr/lib/gstreamer-1.0/libgstlibcamera.so; do
+  for f in /usr/bin/qsg /usr/bin/hexagonrpcd /usr/bin/qrtr-lookup /usr/bin/zhiyu-sensord /usr/bin/sensh /usr/lib/dri/qcom_drv_video.so /usr/lib/libcamera*.so* /usr/lib/spa-0.2/libcamera/*.so /usr/lib/gstreamer-1.0/libgstlibcamera.so; do
     # GStreamer plugin is optional when not installed by the chosen desktop.
     [[ "$f" != /usr/lib/gstreamer-1.0/libgstlibcamera.so || -f "$f" ]] || continue
     [[ -f "$f" ]] || { echo "Missing $f" >&2; exit 1; }

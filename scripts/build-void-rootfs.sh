@@ -76,7 +76,7 @@ printf 'Void libcamera: %s; Zhiyu replacement: %s\n' "$upstream" "$replacement"
     echo "Camera ABI mismatch: $upstream / $replacement; rebuild and publish the BSP for the current Void ABI" >&2
     exit 1
 }
-board=(linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware linux-zhiyu-images libcamera-zhiyu zhiyu-qrtr sensh hexagonrpc zhiyu-sensord qcom-va-driver qbootctl)
+board=(linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware linux-zhiyu-images libcamera-zhiyu zhiyu-qrtr sensh hexagonrpc zhiyu-sensord qcom-va-driver qslotguard)
 ch xbps-install -y -R "$BSP" "${board[@]}" </dev/null
 # Bash is the user login shell; dash remains the POSIX shell.
 apps=(bash sudo vim NetworkManager bluez dbus elogind polkit rtkit chrony
@@ -208,20 +208,14 @@ if [[ -n "$dm" ]]; then
     ln -sfn /usr/share/alsa/alsa.conf.d/50-pipewire.conf "$T/etc/alsa/conf.d/50-pipewire.conf"
     ln -sfn /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf "$T/etc/alsa/conf.d/99-pipewire-default.conf"
 fi
-# Only mark the current slot after boot; never call qbootctl on the CI runner.
-install -d "$T/etc/sv/qbootctl-mark-success"
-cat > "$T/etc/sv/qbootctl-mark-success/run" <<'EOF'
-#!/bin/sh
-exec 2>&1
-until /usr/bin/qbootctl -m; do sleep 5; done
-exec sleep infinity
-EOF
-chmod 755 "$T/etc/sv/qbootctl-mark-success/run"
-enable qbootctl-mark-success
+# Use the packaged one-shot runit service only at runtime.
+test -x "$T/etc/sv/qsg-mark-successful/finish"
+enable qsg-mark-successful
+test ! -e "$T/usr/bin/qbootctl"
 
 # The board boots with Android boot images from the BSP, not a distro kernel.
 test -x "$T/sbin/init"
-test -x "$T/usr/bin/qbootctl"
+test -x "$T/usr/bin/qsg"
 ch xbps-query -p pkgver "${board[0]}"
 for pkg in "${board[@]}"; do ch xbps-query -p pkgver "$pkg"; done
 installed_camera=$(ch xbps-query -p pkgver libcamera-zhiyu)
@@ -238,7 +232,7 @@ ch chpst -u fastrpc:fastrpc /usr/bin/test -x /usr/bin/hexagonrpcd
 ch chpst -u fastrpc:fastrpc /usr/bin/true
 ch chpst -u "$USERNAME" /usr/bin/true
 loader=/usr/lib/ld-linux-aarch64.so.1
-for f in /usr/bin/qbootctl /usr/bin/zhiyu-sensord /usr/bin/sensh /usr/bin/hexagonrpcd /usr/lib/dri/qcom_drv_video.so; do
+for f in /usr/bin/qsg /usr/bin/zhiyu-sensord /usr/bin/sensh /usr/bin/hexagonrpcd /usr/lib/dri/qcom_drv_video.so; do
     test -f "$T$f"
     deps=$(ch "$loader" --list "$f")
     printf '%s\n%s\n' "$f" "$deps"

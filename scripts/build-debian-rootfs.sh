@@ -49,8 +49,7 @@ ch apt-get install -y --no-install-recommends \
 # ---- 3. application layer ----
 # mesa-vulkan-drivers carries freedreno's Turnip and mesa-opencl-icd
 # rusticl: without them vulkaninfo has no ICD and clinfo no platform.
-APPS="qbootctl
-      wireless-regdb wpasupplicant iw rfkill alsa-ucm-conf
+APPS="wireless-regdb wpasupplicant iw rfkill alsa-ucm-conf
       vainfo systemd-timesyncd xz-utils
       libgl1-mesa-dri mesa-vulkan-drivers mesa-opencl-icd clinfo
       pipewire pipewire-pulse wireplumber alsa-utils
@@ -194,7 +193,7 @@ done
 ch apt-get install -y --no-install-recommends \
   linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware \
   "libcamera-zhiyu=$camera_abi.*" zhiyu-sensord linux-zhiyu-images \
-  sensh hexagonrpcd qrtr-tools
+  sensh hexagonrpcd qrtr-tools qslotguard
 ch systemctl enable zhiyu-sensord
 
 # ---- 5. configure the distro-provided FastRPC daemon ----
@@ -208,18 +207,10 @@ ch install -d -o fastrpc -g fastrpc -m 755 /usr/share/qcom/sensors/registry
 ch systemctl enable hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd
 
 # ---- 6. boot slot marking ----
-# Trigger the packaged service from udev and wait for both slot links.
-ch systemctl disable qbootctl.service
-sudo install -Dm644 /dev/stdin "$T/etc/udev/rules.d/90-zhiyu-qbootctl.rules" <<'EOF'
-SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_PART_ENTRY_SCHEME}=="gpt", ENV{ID_PART_ENTRY_NAME}=="boot_b", TAG+="systemd", ENV{SYSTEMD_WANTS}+="qbootctl.service"
-EOF
-sudo install -Dm644 /dev/stdin "$T/etc/systemd/system/qbootctl.service.d/10-zhiyu.conf" <<'EOF'
-[Unit]
-ConditionPathExistsGlob=
-Requires=dev-disk-by\x2dpartlabel-boot_a.device dev-disk-by\x2dpartlabel-boot_b.device
-Requisite=multi-user.target
-After=multi-user.target dev-disk-by\x2dpartlabel-boot_a.device dev-disk-by\x2dpartlabel-boot_b.device
-EOF
+# Enable the packaged oneshot for the actual boot, not during image creation.
+ch systemctl enable qsg-mark-successful.service
+ch systemctl is-enabled qsg-mark-successful.service
+ch test ! -e /usr/bin/qbootctl
 
 # ---- 7. verify ----
 ch systemctl is-enabled NetworkManager bluetooth || true
@@ -233,11 +224,11 @@ if [ -n "$DM_UNIT" ]; then
   fi
 fi
 ch systemctl get-default
-ch dpkg-query -W --showformat='${Package} ${Version}\n' qbootctl qcom-va-driver sensh hexagonrpcd qrtr-tools libcamera-zhiyu zhiyu-sensord
+ch dpkg-query -W --showformat='${Package} ${Version}\n' qslotguard qcom-va-driver sensh hexagonrpcd qrtr-tools libcamera-zhiyu zhiyu-sensord
 ch bash -ec '
   test -x /usr/bin/hexagonrpcd
   /bin/sh -n /usr/bin/hexagonrpcd
-  for binary in /usr/bin/sensh /usr/libexec/hexagonrpc/hexagonrpcd /usr/bin/qbootctl /usr/bin/zhiyu-sensord; do
+  for binary in /usr/bin/sensh /usr/libexec/hexagonrpc/hexagonrpcd /usr/bin/qsg /usr/bin/zhiyu-sensord; do
     test -x "$binary"
     printf "Checking %s\n" "$binary"
     deps=$(ldd "$binary" 2>&1) || { echo "$deps" >&2; exit 1; }

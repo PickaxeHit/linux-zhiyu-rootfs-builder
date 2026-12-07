@@ -39,7 +39,7 @@ installroot=(
 )
 board=(
     linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware
-    linux-zhiyu-images zhiyu-sensord hexagonrpc sensh qcom-va-driver
+    linux-zhiyu-images zhiyu-sensord hexagonrpc sensh qcom-va-driver qslotguard
 )
 # Select the Zhiyu provider matching the enabled Fedora repositories.
 upstream=$(dnf "${installroot[@]}" -q repoquery --disablerepo=zhiyu --latest-limit=1 --arch=aarch64 --queryformat '%{version}' libcamera | sort -u)
@@ -55,7 +55,7 @@ XDG_CONFIG_HOME="$rpm_config" dnf "${installroot[@]}" --exclude=libcamera,libcam
     NetworkManager-wifi bluez wpa_supplicant \
     pipewire pipewire-alsa pipewire-pulseaudio wireplumber alsa-ucm \
     mesa-dri-drivers mesa-vulkan-drivers \
-    qbootctl qrtr \
+    qrtr \
     "${board[@]}" "$camera" "${desktop[@]}"
 
 install -Dm644 "$rpm_config/rpm/macros" "$target/etc/rpm/macros.zhiyu-langpacks"
@@ -75,18 +75,6 @@ ch() { chroot "$target" "$@"; }
 install -d "$target/etc/systemd/system"
 ch systemd-sysusers /usr/lib/sysusers.d/fastrpc.conf
 ch systemd-tmpfiles --create /usr/lib/tmpfiles.d/hexagonrpc.conf
-cat > "$target/etc/systemd/system/zhiyu-boot-success.service" <<'UNIT'
-[Unit]
-Description=Mark the active slot as successfully booted
-After=local-fs.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/qbootctl -m
-
-[Install]
-WantedBy=multi-user.target
-UNIT
 
 printf '%s\n' "$HOST_NAME" > "$target/etc/hostname"
 printf 'CHASSIS=tablet\n' > "$target/etc/machine-info"
@@ -99,10 +87,10 @@ ch useradd -m -G wheel,video,render -s /bin/bash "$USERNAME"
 ch test -x /bin/bash
 printf '%s:%s\n' "$USERNAME" "$PASSWORD" | ch chpasswd
 ch passwd -l root
-ch systemctl --root=/ disable qbootctl.service
+ch test ! -e /usr/bin/qbootctl
 units=(NetworkManager.service sshd.service bluetooth.service chronyd.service \
     hexagonrpcd-adsp-rootpd.service hexagonrpcd-adsp-sensorspd.service \
-    zhiyu-sensord.service zhiyu-boot-success.service)
+    zhiyu-sensord.service qsg-mark-successful.service)
 # kmscon (pulled in by the desktop packages) owns
 # /etc/systemd/system/autovt@.service -> kmsconvt@.service. Enabling
 # getty@.service on top of that fails with "already exists and is a symlink"
@@ -112,6 +100,9 @@ if ! ch test -L /etc/systemd/system/autovt@.service; then
     units+=(getty@.service)
 fi
 ch systemctl --root=/ enable "${units[@]}"
+ch systemctl --root=/ is-enabled qsg-mark-successful.service
+ch test -x /usr/bin/qsg
+ch /usr/bin/qsg --help >/dev/null
 if [[ -n "$display_manager" ]]; then
     # Fedora desktop packages can set the alias during installation.
     if ! ch test -e /etc/systemd/system/display-manager.service; then
@@ -122,7 +113,7 @@ else
     ch systemctl --root=/ set-default multi-user.target
 fi
 ch rpm -q "${board[@]}" libcamera-zhiyu mesa-dri-drivers mesa-vulkan-drivers \
-    hostname gettext-runtime chrony zram-generator zram-generator-defaults qbootctl qrtr
+    hostname gettext-runtime chrony zram-generator zram-generator-defaults qrtr
 
 umount -R "$target/dev"
 umount "$target/proc"

@@ -6,7 +6,7 @@ install -d -m755 "$work"
 useradd -m -s /bin/bash zhiyu-aur
 install -d -o zhiyu-aur -g zhiyu-aur "$work/packages"
 : > "$work/sources.tsv"
-for name in qrtr qbootctl hexagonrpcd; do
+for name in qrtr hexagonrpcd; do
     src="$work/$name"
     git clone --depth 1 "https://aur.archlinux.org/$name.git" "$src"
     commit=$(git -C "$src" rev-parse HEAD)
