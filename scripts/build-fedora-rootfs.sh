@@ -39,7 +39,7 @@ installroot=(
 )
 board=(
     linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware
-    linux-zhiyu-images zhiyu-sensord hexagonrpc sensh qcom-va-driver qslotguard
+    linux-zhiyu-images zhiyu-sensord zhiyu-camerad hexagonrpc sensh qcom-va-driver qslotguard
 )
 # Select the Zhiyu provider matching the enabled Fedora repositories.
 upstream=$(dnf "${installroot[@]}" -q repoquery --disablerepo=zhiyu --latest-limit=1 --arch=aarch64 --queryformat '%{version}' libcamera | sort -u)
@@ -103,6 +103,9 @@ ch systemctl --root=/ enable "${units[@]}"
 ch systemctl --root=/ is-enabled qsg-mark-successful.service
 ch test -x /usr/bin/qsg
 ch /usr/bin/qsg --help >/dev/null
+ch test -x /usr/bin/zhiyu-cam
+ch /bin/sh -n /usr/bin/zhiyu-cam
+ch test -f /usr/lib/libzhiyu-camread.so
 if [[ -n "$display_manager" ]]; then
     # Fedora desktop packages can set the alias during installation.
     if ! ch test -e /etc/systemd/system/display-manager.service; then

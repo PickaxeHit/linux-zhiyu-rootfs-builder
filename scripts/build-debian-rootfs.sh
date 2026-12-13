@@ -192,7 +192,7 @@ done
 [[ -n "$camera_abi" ]] || { echo 'Unsupported Debian libcamera ABI' >&2; exit 1; }
 ch apt-get install -y --no-install-recommends \
   linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware \
-  "libcamera-zhiyu=$camera_abi.*" zhiyu-sensord linux-zhiyu-images \
+  "libcamera-zhiyu=$camera_abi.*" zhiyu-sensord zhiyu-camerad linux-zhiyu-images \
   sensh hexagonrpcd qrtr-tools qslotguard
 ch systemctl enable zhiyu-sensord
 
@@ -224,11 +224,13 @@ if [ -n "$DM_UNIT" ]; then
   fi
 fi
 ch systemctl get-default
-ch dpkg-query -W --showformat='${Package} ${Version}\n' qslotguard qcom-va-driver sensh hexagonrpcd qrtr-tools libcamera-zhiyu zhiyu-sensord
+ch dpkg-query -W --showformat='${Package} ${Version}\n' qslotguard qcom-va-driver sensh hexagonrpcd qrtr-tools libcamera-zhiyu zhiyu-sensord zhiyu-camerad
 ch bash -ec '
   test -x /usr/bin/hexagonrpcd
   /bin/sh -n /usr/bin/hexagonrpcd
-  for binary in /usr/bin/sensh /usr/libexec/hexagonrpc/hexagonrpcd /usr/bin/qsg /usr/bin/zhiyu-sensord; do
+  test -x /usr/bin/zhiyu-cam
+  /bin/sh -n /usr/bin/zhiyu-cam
+  for binary in /usr/bin/sensh /usr/libexec/hexagonrpc/hexagonrpcd /usr/bin/qsg /usr/bin/zhiyu-sensord /usr/lib/libzhiyu-camread.so; do
     test -x "$binary"
     printf "Checking %s\n" "$binary"
     deps=$(ldd "$binary" 2>&1) || { echo "$deps" >&2; exit 1; }

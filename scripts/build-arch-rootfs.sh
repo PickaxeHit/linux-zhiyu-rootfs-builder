@@ -225,7 +225,7 @@ echo "libcamera ABI series: Port=$upstream_abi Zhiyu=$bsp_abi"
 # Complete a full upgrade together with the BSP installation.
 c pacman -Su --needed --noconfirm --ask=4 \
   linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware \
-  libcamera-zhiyu zhiyu-sensord linux-zhiyu-images \
+  libcamera-zhiyu zhiyu-sensord zhiyu-camerad linux-zhiyu-images \
   sensh qcom-va-driver qslotguard
 # The sensh package has an exact QRTR upstream-version dependency.
 # Pacman rejects a newer incompatible AUR version rather than installing it.
@@ -305,13 +305,15 @@ find "$T/usr/share/alsa/ucm2/conf.d/sm8750" -type f | wc -l
 c getent group wheel
 c systemctl get-default
 echo "--- packages that matter:"
-c pacman -Q qslotguard qcom-va-driver sensh hexagonrpcd qrtr libcamera-zhiyu zhiyu-sensord
+c pacman -Q qslotguard qcom-va-driver sensh hexagonrpcd qrtr libcamera-zhiyu zhiyu-sensord zhiyu-camerad
 # Check dynamic dependencies of the board-specific programs and camera libs.
 c bash -ec '
   shopt -s nullglob
   camera_libs=(/usr/lib/libcamera.so.*)
   ((${#camera_libs[@]})) || { echo "No libcamera shared library installed" >&2; exit 1; }
-  for f in /usr/bin/qsg /usr/bin/hexagonrpcd /usr/bin/qrtr-lookup /usr/bin/zhiyu-sensord /usr/bin/sensh /usr/lib/dri/qcom_drv_video.so /usr/lib/libcamera*.so* /usr/lib/spa-0.2/libcamera/*.so /usr/lib/gstreamer-1.0/libgstlibcamera.so; do
+  test -x /usr/bin/zhiyu-cam
+  /bin/sh -n /usr/bin/zhiyu-cam
+  for f in /usr/bin/qsg /usr/bin/hexagonrpcd /usr/bin/qrtr-lookup /usr/bin/zhiyu-sensord /usr/lib/libzhiyu-camread.so /usr/bin/sensh /usr/lib/dri/qcom_drv_video.so /usr/lib/libcamera*.so* /usr/lib/spa-0.2/libcamera/*.so /usr/lib/gstreamer-1.0/libgstlibcamera.so; do
     # GStreamer plugin is optional when not installed by the chosen desktop.
     [[ "$f" != /usr/lib/gstreamer-1.0/libgstlibcamera.so || -f "$f" ]] || continue
     [[ -f "$f" ]] || { echo "Missing $f" >&2; exit 1; }

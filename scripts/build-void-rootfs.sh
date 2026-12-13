@@ -76,7 +76,7 @@ printf 'Void libcamera: %s; Zhiyu replacement: %s\n' "$upstream" "$replacement"
     echo "Camera ABI mismatch: $upstream / $replacement; rebuild and publish the BSP for the current Void ABI" >&2
     exit 1
 }
-board=(linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware linux-zhiyu-images libcamera-zhiyu zhiyu-qrtr sensh hexagonrpc zhiyu-sensord qcom-va-driver qslotguard)
+board=(linux-zhiyu-modules linux-zhiyu-headers linux-zhiyu-firmware linux-zhiyu-images libcamera-zhiyu zhiyu-qrtr sensh hexagonrpc zhiyu-sensord zhiyu-camerad qcom-va-driver qslotguard)
 ch xbps-install -y -R "$BSP" "${board[@]}" </dev/null
 # Bash is the user login shell; dash remains the POSIX shell.
 apps=(bash sudo vim NetworkManager bluez dbus elogind polkit rtkit chrony
@@ -232,7 +232,9 @@ ch chpst -u fastrpc:fastrpc /usr/bin/test -x /usr/bin/hexagonrpcd
 ch chpst -u fastrpc:fastrpc /usr/bin/true
 ch chpst -u "$USERNAME" /usr/bin/true
 loader=/usr/lib/ld-linux-aarch64.so.1
-for f in /usr/bin/qsg /usr/bin/zhiyu-sensord /usr/bin/sensh /usr/bin/hexagonrpcd /usr/lib/dri/qcom_drv_video.so; do
+test -x "$T/usr/bin/zhiyu-cam"
+/bin/sh -n "$T/usr/bin/zhiyu-cam"
+for f in /usr/bin/qsg /usr/bin/zhiyu-sensord /usr/lib/libzhiyu-camread.so /usr/bin/sensh /usr/bin/hexagonrpcd /usr/lib/dri/qcom_drv_video.so; do
     test -f "$T$f"
     deps=$(ch "$loader" --list "$f")
     printf '%s\n%s\n' "$f" "$deps"
