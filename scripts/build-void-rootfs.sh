@@ -143,7 +143,10 @@ enable() {
     ln -sfn "/etc/sv/$service" "$svdir/$1"
 }
 rm -f "$svdir/dhcpcd" "$svdir/wpa_supplicant"
-for svc in dbus elogind NetworkManager bluetoothd sshd chronyd hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd zhiyu-sensord; do enable "$svc"; done
+# Do not enable the elogind runit service alongside dbus; Void D-Bus-activates
+# elogind on demand, and running both causes a crash-loop that breaks DRM master
+# handoff after suspend/resume.
+for svc in dbus NetworkManager bluetoothd sshd chronyd hexagonrpcd-adsp-rootpd hexagonrpcd-adsp-sensorspd zhiyu-sensord; do enable "$svc"; done
 if [[ "$dm" == greetd-dux ]]; then
     install -Dm644 "$template/greetd.toml" "$T/etc/greetd/config.toml"
     install -Dm755 "$template/greetd-dux.run" "$T/etc/sv/greetd-dux/run"
